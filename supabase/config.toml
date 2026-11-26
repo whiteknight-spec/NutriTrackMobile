@@ -1,0 +1,4 @@
+project_id = "nutritrackmobile"
+
+[functions.parse-food]
+verify_jwt = true
