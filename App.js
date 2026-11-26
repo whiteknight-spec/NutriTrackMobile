@@ -36,6 +36,8 @@ function NutriTrackShell() {
   const [dashboardError, setDashboardError] = useState(null);
 
   const activeSyncUserIdRef = useRef(null);
+  const syncedUserIdRef = useRef(null);
+  const waterRequestSeqRef = useRef(0);
 
   const loadDailyData = useCallback(async (userId) => {
     const [mealsResult, waterResult] = await Promise.allSettled([
@@ -59,6 +61,7 @@ function NutriTrackShell() {
   const syncUserSession = useCallback(
     async (sessionUser) => {
       if (!sessionUser) {
+        syncedUserIdRef.current = null;
         setAuthUser(null);
         setUser(null);
         setTodayMeals([]);
@@ -79,6 +82,7 @@ function NutriTrackShell() {
         setAuthUser(sessionUser);
 
         const userModel = await fetchUserProfileModel(sessionUser);
+        syncedUserIdRef.current = sessionUser.id;
         setUser(userModel);
 
         if (!userModel.weight || !userModel.height || !userModel.age) {
@@ -140,7 +144,18 @@ function NutriTrackShell() {
         await syncUserSession(null);
         return;
       }
-      if (session?.user && (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED")) {
+      if (!session?.user) return;
+
+      if (
+        (event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "SIGNED_IN") &&
+        syncedUserIdRef.current === session.user.id
+      ) {
+        // Keep current screen/form edits intact on background token refreshes.
+        setAuthUser(session.user);
+        return;
+      }
+
+      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
         await syncUserSession(session.user);
       }
     });
@@ -165,14 +180,23 @@ function NutriTrackShell() {
 
   async function handleWaterChange(nextGlasses) {
     if (!user?.id) return;
-    const prevGlasses = waterGlasses;
-    setWaterGlasses(nextGlasses);
+    const clampedGlasses = Math.max(0, Math.min(100, Math.round(nextGlasses)));
+    const reqSeq = ++waterRequestSeqRef.current;
+    setWaterGlasses(clampedGlasses);
     setDashboardError(null);
     try {
-      await saveTodayHydration(user.id, nextGlasses);
+      await saveTodayHydration(user.id, clampedGlasses);
     } catch (err) {
-      setWaterGlasses(prevGlasses);
+      if (reqSeq !== waterRequestSeqRef.current) return;
       setDashboardError(err?.message || "Failed to save hydration log.");
+      try {
+        const persisted = await loadTodayHydration(user.id);
+        if (reqSeq === waterRequestSeqRef.current) {
+          setWaterGlasses(persisted);
+        }
+      } catch {
+        // Keep existing error banner visible
+      }
     }
   }
 

@@ -102,5 +102,28 @@ test("normalizeParsedFood falls back to item sums and guards invalid meal_type",
   assert.equal(normalized.totals.calories, 116);
   assert.equal(normalized.items.length, 1);
 
+  // Zero-calorie beverages should normalize cleanly without failing
+  const coffee = normalizeParsedFood(
+    {
+      meal_type: "Snack",
+      summary: "Black Coffee",
+      items: [{ name: "Black Coffee", portion: "1 cup", calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }],
+      totals: { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 },
+    },
+    "black coffee"
+  );
+  assert.equal(coffee.totals.calories, 0);
+  assert.equal(coffee.meal_type, "Snack");
+
+  // Minimum calorie floor for extreme fat_loss case
+  const tinyCut = calculateTargets({
+    weight: 42,
+    height: 150,
+    age: 60,
+    gender: "female",
+    goal: "fat_loss",
+  });
+  assert.equal(tinyCut.targetCals >= 1200, true);
+
   assert.throws(() => normalizeParsedFood(null), /Could not parse meal data/);
 });
